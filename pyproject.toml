@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "faceid"
+version = "1.0.0"
+description = "Ultra-light, fully local face recognition (YuNet + SFace, 128-D)"
+requires-python = ">=3.9"
+dependencies = ["opencv-python>=4.8", "numpy>=1.22"]
+
+[project.optional-dependencies]
+data = ["scikit-learn>=1.2"]
+body = ["onnxruntime>=1.15", "onnx>=1.14"]
+gpu = ["onnxruntime-gpu>=1.27"]
+strong = ["insightface>=0.7.3", "faiss-cpu>=1.8.0"]
+test = ["pytest>=7"]
+
+[project.scripts]
+faceid = "faceid.cli:main"
+
+[tool.setuptools]
+packages = ["faceid"]

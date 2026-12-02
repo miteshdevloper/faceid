@@ -1,0 +1,128 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FaceID Attendance</title>
+<style>
+:root{--bg:#0b1020;--panel:#151d31;--line:#263452;--text:#edf2f7;--muted:#9fb0ca;--ok:#4ade80;--warn:#fbbf24;--bad:#f87171}
+body{font:15px system-ui,sans-serif;margin:0;background:radial-gradient(1000px 500px at 50% -10%,#17213a 0%,var(--bg) 65%);color:var(--text)}
+main{max-width:1100px;margin:32px auto;padding:0 18px}
+header{display:flex;justify-content:space-between;align-items:center;gap:20px;flex-wrap:wrap}
+a{color:#93c5fd;text-decoration:none}a:hover{text-decoration:underline}
+button,input{background:#111827;color:#fff;border:1px solid #3b4c6d;border-radius:7px;padding:8px 10px;font:inherit}
+button:hover{border-color:#5a72a0}
+.cards{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:22px 0}
+.card,table,.people-panel{background:var(--panel);border:1px solid var(--line);border-radius:12px}
+.card{padding:18px;position:relative;overflow:hidden;animation:cardIn .5s both}
+.card::after{content:"";position:absolute;inset:0;background:linear-gradient(110deg,transparent 35%,rgba(255,255,255,.06) 50%,transparent 65%);transform:translateX(-100%);animation:sheen 6s ease-in-out infinite}
+.card:nth-child(2)::after{animation-delay:.8s}.card:nth-child(3)::after{animation-delay:1.6s}.card:nth-child(4)::after{animation-delay:2.4s}
+.num{font-size:30px;font-weight:800;display:inline-block}
+.num.pop{animation:pop .45s ease-out}
+.people-panel{padding:16px;margin-bottom:24px}
+.people-panel h2{font-size:15px;margin:0 0 14px;color:var(--muted);font-weight:600;letter-spacing:.02em}
+.people{display:grid;grid-template-columns:repeat(auto-fill,minmax(175px,1fr));gap:14px}
+.person-card{position:relative;padding:12px;border-radius:14px;border:1px solid var(--line);background:linear-gradient(160deg,#1a2440,#111827);overflow:hidden;animation:cardIn .55s both,floaty 6s ease-in-out infinite;transition:transform .2s,border-color .2s,box-shadow .2s}
+.person-card:hover{transform:translateY(-6px) scale(1.02);border-color:#4d6ea6;box-shadow:0 14px 30px rgba(0,0,0,.35)}
+.person-card::before{content:"";position:absolute;inset:-60% -30%;background:radial-gradient(circle,rgba(96,165,250,.12),transparent 60%);opacity:0;transition:opacity .25s}
+.person-card:hover::before{opacity:1}
+.review-card{position:relative;padding:12px;border-radius:14px;border:1px solid #6b5424;background:linear-gradient(160deg,#2a2415,#151109);overflow:hidden;animation:cardIn .55s both}
+.review-card .avatar{border-color:#6b5424}
+.review-meta{font-size:11px;color:var(--warn);margin-top:6px}
+.review-actions{display:flex;gap:6px;margin-top:9px}
+.review-actions input{min-width:0;width:100%;font-size:12px;padding:6px 8px}
+.review-actions button{padding:6px 9px;font-size:12px;white-space:nowrap}
+.avatar-wrap{position:relative}
+.avatar{display:block;width:100%;aspect-ratio:1;object-fit:cover;border-radius:11px;border:1px solid #2c3c5d;background:#0d1526}
+.avatar.placeholder{display:grid;place-items:center;font-size:52px;font-weight:800;color:#6f8bb8}
+.badge{position:absolute;right:7px;bottom:7px;padding:4px 9px;border-radius:999px;font-size:11px;font-weight:700;background:rgba(8,15,29,.88);border:1px solid currentColor}
+.Present .badge,.Present{color:var(--ok)}.Late .badge,.Late{color:var(--warn)}.Absent .badge,.Absent{color:var(--bad)}
+.person-name{margin-top:10px;font-size:14px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.angle-strip{display:flex;gap:4px;margin-top:8px;height:34px;overflow:hidden}
+.angle-strip img{width:34px;height:34px;object-fit:cover;border-radius:6px;border:1px solid #2c3c5d;background:#0d1526;animation:angleIn .4s both;transition:transform .2s}
+.angle-strip img:hover{transform:scale(1.28);z-index:2}
+.angle-count{font-size:11px;color:var(--muted);margin-top:6px}
+.empty{color:var(--muted);margin:0;font-size:13px}
+table{width:100%;border-collapse:separate;border-spacing:0;overflow:hidden}
+th,td{text-align:left;padding:12px;border-bottom:1px solid var(--line)}
+th{color:var(--muted)}
+@keyframes cardIn{from{opacity:0;transform:translateY(16px) scale(.96)}to{opacity:1;transform:none}}
+@keyframes pop{0%{transform:scale(1)}45%{transform:scale(1.22)}100%{transform:scale(1)}}
+@keyframes sheen{0%,70%{transform:translateX(-100%)}100%{transform:translateX(100%)}}
+@keyframes floaty{0%,100%{translate:0 0}50%{translate:0 -4px}}
+@keyframes angleIn{from{opacity:0;transform:translateX(-8px) rotate(-8deg)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+<main>
+<header><h1>Attendance Command Center</h1>
+<div><a href="/">CCTV camera</a> · <a href="/webcam">Local webcam</a> · <a href="/registered">Registered faces</a> · <a href="http://127.0.0.1:8765" target="_blank">RTSP converter</a> · <input id="date" type="date"><button onclick="load()">Refresh</button>
+<a href="/attendance/export.csv">Export CSV</a></div></header>
+<section class="cards">
+<div class="card">Roster<div id="roster" class="num">—</div></div>
+<div class="card">Checked in<div id="checked" class="num">—</div></div>
+<div class="card">Present<div id="present" class="num">—</div></div>
+<div class="card">Late<div id="late" class="num">—</div></div>
+</section>
+<section class="people-panel"><h2>Enrolled faces</h2><div id="people" class="people"></div></section>
+<section class="people-panel"><h2>Unknown faces · remote review <small>(kept 10 min)</small></h2><div id="unknowns" class="people"></div></section>
+<table><thead><tr><th>Person</th><th>Status</th><th>First seen</th><th>Last seen</th><th>Sightings</th><th>Score</th><th>Source</th></tr></thead>
+<tbody id="rows"></tbody></table>
+<p><small>Local-only attendance. Unknown faces are rejected and never marked present.</small></p>
+</main>
+<script>
+const $=id=>document.getElementById(id);$('date').value=new Date().toISOString().slice(0,10);
+let lastPeopleSig='',lastUnknownSig='';
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function setNum(id,value){const el=$(id);if(el.textContent!==String(value)){el.textContent=value;el.classList.remove('pop');void el.offsetWidth;el.classList.add('pop')}}
+async function loadPeople(statusById){
+  const d=await fetch('/people').then(r=>r.json());
+  const sig=JSON.stringify(d.people.map(p=>[p.name,p.samples,p.thumbs,p.views]));
+  if(sig===lastPeopleSig)return;
+  lastPeopleSig=sig;
+  if(!d.people.length){$('people').innerHTML='<p class="empty">No enrolled faces yet — register through the webcam page.</p>';return}
+  $('people').innerHTML=d.people.map((p,i)=>{
+    const status=statusById[p.name]||'Absent';
+    const avatar=p.thumb?`<img class="avatar" src="data:image/jpeg;base64,${p.thumb}" alt="${esc(p.name)}">`:`<div class="avatar placeholder">${esc(String(p.name).slice(0,1).toUpperCase())}</div>`;
+    const angles=(p.thumbs||[]).map((t,j)=>`<img src="data:image/jpeg;base64,${t}" title="${esc((p.views||[])[j]||'angle')}" alt="${esc(p.name)} angle ${j+1}" style="animation-delay:${j*70}ms">`).join('');
+    const angleBlock=angles?`<div class="angle-strip">${angles}</div><div class="angle-count">${p.samples} reference angles</div>`:'<div class="angle-count">single reference — re-enroll for 360°</div>';
+    return `<article class="person-card ${status}" style="animation-delay:${i*70}ms"><div class="avatar-wrap">${avatar}<span class="badge">${status}</span></div><div class="person-name">${esc(p.name)}</div>${angleBlock}</article>`;
+  }).join('');
+}
+async function loadUnknowns(){
+  const d=await fetch('/unknowns').then(r=>r.json());
+  const sig=JSON.stringify(d.unknowns.map(u=>[u.id,u.thumb,u.score]));
+  if(sig===lastUnknownSig)return;
+  lastUnknownSig=sig;
+  const values={};
+  document.querySelectorAll('.review-actions input').forEach(i=>{values[i.dataset.id]=i.value});
+  if(!d.unknowns.length){$('unknowns').innerHTML='<p class="empty">No unknown faces waiting for review.</p>';return}
+  $('unknowns').innerHTML=d.unknowns.map((u,i)=>{
+    const avatar=u.thumb?`<img class="avatar" src="data:image/jpeg;base64,${u.thumb}" alt="Unknown face ${u.id}">`:`<div class="avatar placeholder">?</div>`;
+    return `<article class="review-card" style="animation-delay:${i*60}ms"><div class="avatar-wrap">${avatar}</div><div class="person-name">Unknown #${u.id}</div><div class="review-meta">score ${Number(u.score).toFixed(2)} · last seen ${esc(u.last_seen)}</div><div class="review-actions"><input data-id="${u.id}" placeholder="Name" maxlength="80" value="${esc(values[u.id]||'')}"><button data-id="${u.id}" onclick="markUnknown(${u.id},this)">Mark</button></div></article>`;
+  }).join('');
+}
+async function markUnknown(id,button){
+  const input=document.querySelector(`.review-actions input[data-id="${id}"]`);
+  const name=input?.value.trim();
+  if(!name){input?.focus();return}
+  button.disabled=true;
+  try{
+    const r=await fetch('/unknowns/mark',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,name})});
+    const d=await r.json();
+    if(!r.ok)throw new Error(d.error||'Could not mark this face');
+    await refreshAll();
+  }catch(err){alert(err.message)}
+  finally{button.disabled=false}
+}
+async function refreshAll(){await load();await loadUnknowns()}
+async function load(){
+  let d=await fetch('/attendance/data?date='+$('date').value).then(r=>r.json());
+  let s=d.summary;
+  setNum('roster',s.roster);setNum('checked',s.checked_in);setNum('present',s.present);setNum('late',s.late);
+  const statusById={};
+  d.records.forEach(r=>{if(!statusById[r.identity]||statusById[r.identity]==='Absent')statusById[r.identity]=r.status});
+  d.absent.forEach(n=>{if(!statusById[n])statusById[n]='Absent'});
+  $('rows').innerHTML=d.records.map(r=>`<tr><td>${esc(r.identity)}</td><td class="${r.status}">${r.status}</td><td>${r.first_seen}</td><td>${r.last_seen}</td><td>${r.sightings}</td><td>${r.score}</td><td>${r.source}</td></tr>`).join('')+
+    d.absent.map(n=>`<tr><td>${esc(n)}</td><td class="Absent">Absent</td><td>—</td><td>—</td><td>0</td><td>—</td><td>—</td></tr>`).join('');
+  await loadPeople(statusById);
+}
+refreshAll();setInterval(refreshAll,5000);
+</script>

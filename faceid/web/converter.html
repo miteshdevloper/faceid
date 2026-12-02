@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>FaceID · CCTV Converter</title>
+  <style>
+    :root{color-scheme:dark}
+    *{box-sizing:border-box}
+    body{margin:0;background:#070b12;color:#e5edf7;font:14px system-ui,sans-serif}
+    header{padding:14px 18px;background:#111927;border-bottom:1px solid #26344a;display:flex;gap:18px;align-items:center;flex-wrap:wrap}
+    h1{font-size:18px;margin:0}
+    .state{color:#93a4bb}.links{margin-left:auto;display:flex;gap:10px;flex-wrap:wrap}.links a{color:#93c5fd}
+    main{max-width:1440px;margin:auto;padding:16px}
+    .frame{background:#000;border:1px solid #26344a;border-radius:12px;overflow:hidden}
+    #feed{display:block;width:100%;height:auto;min-height:360px;object-fit:contain;background:#000}
+    .panel{display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin-top:12px;padding:12px 14px;background:#111927;border:1px solid #26344a;border-radius:10px}
+    .panel span{color:#93a4bb}.panel b{color:#e5edf7}.live{color:#4ade80}.offline{color:#f87171}
+    button{border:0;border-radius:8px;padding:8px 12px;font:600 13px system-ui;cursor:pointer;color:#fff;background:#2563eb}
+    button.stop{background:#b91c1c}button:disabled{opacity:.45;cursor:default}
+    .note{margin:10px 2px 0;color:#93a4bb}
+    code{color:#bae6fd}
+    @media (max-width:640px){.frame{height:calc(100vh - 120px);min-height:480px}.links{margin-left:0;width:100%}}
+  </style>
+</head>
+<body>
+  <header>
+    <h1>FaceID · CCTV Converter</h1>
+    <span class="state">RTSP viewer &amp; virtual camera</span>
+    <nav class="links">
+      <a href="/webcam">Local webcam</a>
+      <a href="/registered">Registered faces</a>
+      <a href="/attendance">Attendance</a>
+      <a href="http://127.0.0.1:8765" target="_blank" rel="noopener">Open converter</a>
+    </nav>
+  </header>
+  <main>
+    <div class="frame"><img id="feed" src="/converter/mjpeg" alt="Live CCTV feed"></div>
+    <section class="panel">
+      <span>Camera <b id="camera">connecting…</b></span>
+      <span>Resolution <b id="resolution">—</b></span>
+      <span>Feed lag <b id="lag">—</b></span>
+      <span>Virtual camera <b id="vcam">—</b></span>
+      <button id="start">Start virtual camera</button>
+      <button id="stop" class="stop">Stop virtual camera</button>
+    </section>
+    <p class="note">
+      Stream and controls are relayed from the local converter at <code>127.0.0.1:8765</code>.
+    </p>
+  </main>
+  <script>
+    const $ = id => document.getElementById(id);
+    async function status() {
+      try {
+        const response = await fetch('/converter/status', {cache:'no-store'});
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || 'converter offline');
+        $('camera').textContent = data.connected ? 'LIVE' : 'OFFLINE';
+        $('camera').className = data.connected ? 'live' : 'offline';
+        $('resolution').textContent = data.resolution || '—';
+        $('lag').textContent = data.lag_ms == null ? '—' : `${Math.round(data.lag_ms)} ms`;
+        $('vcam').textContent = data.vcam_running ? 'running' : 'stopped';
+        $('start').disabled = !!data.vcam_running;
+        $('stop').disabled = !data.vcam_running;
+      } catch (error) {
+        $('camera').textContent = 'CONVERTER OFFLINE';
+        $('camera').className = 'offline';
+      }
+    }
+    async function control(action) {
+      const button = $(action);
+      button.disabled = true;
+      try { await fetch(`/converter/${action}`, {cache:'no-store'}); }
+      finally { setTimeout(status, 350); }
+    }
+    $('start').onclick = () => control('start');
+    $('stop').onclick = () => control('stop');
+    status(); setInterval(status, 2000);
+  </script>
+</body>
+</html>

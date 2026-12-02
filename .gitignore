@@ -1,0 +1,21 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.egg-info/
+build/
+dist/
+
+# generated data / weights (downloadable)
+models/*.onnx
+data/lfw/
+galleries/*.npz
+
+# local state: biometric data, attendance records, logs
+attendance.db
+attendance.db-shm
+attendance.db-wal
+backups/
+*.log
+.faceid/
+
+*.bak

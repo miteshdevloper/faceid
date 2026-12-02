@@ -1,0 +1,295 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FaceID · Registered Faces</title>
+<style>
+:root{--bg:#0a0f19;--panel:#121a29;--line:#26344a;--text:#e6eef9;--muted:#93a4bb;--ok:#4ade80;--warn:#fbbf24;--bad:#f87171;--blue:#60a5fa}
+body{margin:0;background:radial-gradient(900px 500px at 50% -10%,#15213a 0%,var(--bg) 62%);color:var(--text);font:14px system-ui,sans-serif}
+header{padding:14px 18px;background:#111927;border-bottom:1px solid var(--line);display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+h1{font-size:18px;margin:0}.links{margin-left:auto;display:flex;gap:12px;flex-wrap:wrap}.links a{color:#93c5fd;text-decoration:none}.links a:hover{text-decoration:underline}
+main{max-width:1180px;margin:auto;padding:18px}
+.card,.people-panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px}
+.toolbar{display:flex;gap:9px;align-items:center;flex-wrap:wrap;margin-bottom:14px}
+button,input,select{background:#0d1524;color:var(--text);border:1px solid var(--line);border-radius:9px;padding:8px 11px;font:inherit;font-size:13px}
+button{cursor:pointer}.primary{background:#2563eb;border-color:#3b82f6;font-weight:650}button:disabled{opacity:.55;cursor:wait}
+input[type=text]{min-width:190px;flex:1 1 220px}select{flex:0 1 230px}
+input:focus,select:focus,button:focus-visible{outline:2px solid var(--blue);outline-offset:1px}
+.stage{position:relative;width:100%;aspect-ratio:16/9;background:#05080d;border:1px solid var(--line);border-radius:12px;overflow:hidden;display:grid;place-items:center}
+.stage video{display:block;width:100%;height:100%;object-fit:contain}.stage video.hidden{display:none}
+.hint{position:absolute;color:var(--muted);text-align:center;padding:20px}
+.guide{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);max-width:calc(100% - 28px);padding:9px 15px;border-radius:999px;background:rgba(8,14,24,.9);border:1px solid var(--line);color:var(--muted);font-size:13px;font-weight:600;text-align:center;pointer-events:none;box-shadow:0 8px 24px rgba(0,0,0,.35)}
+.guide[data-level="ok"]{border-color:var(--ok);color:var(--ok)}
+.guide[data-level="warn"]{border-color:var(--warn);color:var(--warn)}
+.guide[data-level="error"]{border-color:var(--bad);color:var(--bad)}
+.poses{display:flex;gap:8px;flex-wrap:wrap;margin-top:13px}
+.pose{padding:6px 10px;border-radius:999px;border:1px solid var(--line);color:var(--muted);font-size:12px;transition:.25s}
+.pose.active{border-color:var(--warn);color:var(--warn);background:rgba(251,191,36,.08)}
+.pose.done{border-color:var(--ok);color:var(--ok);background:rgba(74,222,128,.08)}
+.row{display:flex;gap:16px;align-items:center;flex-wrap:wrap;margin-top:12px;color:var(--muted)}
+#status.good{color:var(--ok)}#status.warn{color:var(--warn)}#status.error{color:var(--bad)}
+.review-card{margin-top:14px;padding:14px;border-radius:12px;border:1px solid #6b5424;background:linear-gradient(160deg,#2a2415,#151109);display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+.review-card img{width:96px;height:96px;object-fit:cover;border-radius:10px;border:1px solid #6b5424}
+.review-card .grow{flex:1 1 260px}.review-card b{display:block;font-size:15px}.review-card small{color:var(--muted)}
+.people-panel{margin-top:18px}.people-panel h2{font-size:15px;margin:0 0 14px;color:var(--muted);font-weight:600}
+.people{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:14px}
+.person-card{padding:12px;border-radius:14px;border:1px solid var(--line);background:linear-gradient(160deg,#1a2440,#111827);animation:cardIn .5s both;transition:transform .2s,border-color .2s}
+.person-card:hover{transform:translateY(-5px);border-color:#4d6ea6}
+.avatar{width:100%;aspect-ratio:1;object-fit:cover;border-radius:11px;border:1px solid #2c3c5d;background:#0d1526;display:block}
+.avatar.placeholder{display:grid;place-items:center;font-size:52px;font-weight:800;color:#6f8bb8}
+.person-name{margin-top:10px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.angle-strip{display:flex;gap:4px;margin-top:8px;height:34px;overflow:hidden}.angle-strip img{width:34px;height:34px;object-fit:cover;border-radius:6px;border:1px solid #2c3c5d;animation:angleIn .4s both}
+.angle-count{font-size:11px;color:var(--muted);margin-top:6px}.empty{color:var(--muted);font-size:13px}
+@keyframes cardIn{from{opacity:0;transform:translateY(14px) scale(.97)}to{opacity:1;transform:none}}
+@keyframes angleIn{from{opacity:0;transform:translateX(-8px)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<header><h1>Registered Faces</h1>
+<nav class="links"><a href="/webcam">Local webcam</a><a href="/">CCTV</a><a href="/attendance">Attendance</a></nav></header>
+<main>
+<section class="card">
+  <div class="toolbar">
+    <button id="startBtn" class="primary">Start camera</button>
+    <select id="camera" aria-label="Camera"><option value="">Default camera</option></select>
+    <button id="refreshCameras" title="Refresh camera list">↻ Cameras</button>
+    <input id="name" type="text" placeholder="Name to register" maxlength="80">
+    <button id="enrollBtn">Register 5 angles</button>
+  </div>
+  <div id="stage" class="stage">
+    <video id="video" autoplay playsinline muted></video>
+    <div id="hint" class="hint">Start a camera to register a person with guided angles</div>
+    <div id="guide" class="guide" data-level="warn">Start the camera for face-position guidance</div>
+  </div>
+  <div id="poses" class="poses"></div>
+  <div class="row"><span id="status">Ready to register</span><span>Local only · no cloud</span></div>
+  <div id="pending" class="review-card" hidden></div>
+</section>
+<section class="people-panel"><h2>Registered profiles</h2><div id="people" class="people"></div></section>
+</main>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const video = $('video'), stage = $('stage'), hint = $('hint'), guideEl = $('guide');
+  const startBtn = $('startBtn'), cameraSelect = $('camera'), refreshCamerasBtn = $('refreshCameras');
+  const nameInput = $('name'), enrollBtn = $('enrollBtn'), statusEl = $('status');
+  const posesEl = $('poses'), pendingEl = $('pending'), peopleEl = $('people');
+  const off = document.createElement('canvas'), offCtx = off.getContext('2d');
+  let stream = null, sourceW = 0, sourceH = 0;
+  let activeView = 'front', enrolling = false, guidanceBusy = false;
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+  const POSES = [
+    { label: 'Front', view: 'front' },
+    { label: 'Slight left', view: 'slight-left' },
+    { label: 'Left profile', view: 'left-profile' },
+    { label: 'Slight right', view: 'slight-right' },
+    { label: 'Right profile', view: 'right-profile' },
+  ];
+  posesEl.innerHTML = POSES.map((p, i) => `<span class="pose" data-i="${i}">${i + 1}. ${p.label}</span>`).join('');
+
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
+  function setStatus(text, kind = '') { statusEl.textContent = text; statusEl.className = kind; }
+  async function api(path, body) {
+    const res = await fetch(path, { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body) });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    return data;
+  }
+
+  async function refreshCameras() {
+    if (!navigator.mediaDevices?.enumerateDevices) return;
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    const cameras = devices.filter(d => d.kind === 'videoinput');
+    const previous = cameraSelect.value || localStorage.getItem('faceid.camera') || '';
+    cameraSelect.replaceChildren(new Option('Default camera', ''));
+    cameras.forEach((device, i) => cameraSelect.add(new Option(device.label || `Camera ${i + 1}`, device.deviceId)));
+    cameraSelect.value = cameras.some(d => d.deviceId === previous) ? previous : '';
+  }
+
+  function frameDataUrl() {
+    if (!stream || !sourceW || !sourceH) throw new Error('Start the camera first');
+    off.width = sourceW; off.height = sourceH;
+    offCtx.drawImage(video, 0, 0, sourceW, sourceH);
+    return off.toDataURL('image/jpeg', 0.92);
+  }
+
+  function setGuide(guide) {
+    if (!guide) return;
+    guideEl.textContent = guide.message;
+    guideEl.dataset.level = guide.level || 'warn';
+  }
+
+  async function checkGuidance(view = activeView) {
+    if (!stream || guidanceBusy) return null;
+    guidanceBusy = true;
+    try {
+      const data = await api('/identify', { image:frameDataUrl(), fast:true, view });
+      return data.guidance || null;
+    } catch (err) {
+      return null;
+    } finally {
+      guidanceBusy = false;
+    }
+  }
+
+  async function waitForPose(view, index) {
+    const deadline = performance.now() + 7000;
+    let lastMessage = '';
+    while (performance.now() < deadline) {
+      const guide = await checkGuidance(view);
+      if (!guide) {
+        setStatus(`${index + 1}/5: waiting for a clear face…`);
+        await sleep(220);
+        continue;
+      }
+      setGuide(guide);
+      if (guide.message !== lastMessage) {
+        setStatus(`${index + 1}/5: ${guide.message}`, guide.level === 'ok' ? 'good' : 'warn');
+        lastMessage = guide.message;
+      }
+      if (guide.ready) {
+        setStatus(`${index + 1}/5: ${POSES[index].label} · hold still`, 'good');
+        await sleep(500);
+        return true;
+      }
+      await sleep(180);
+    }
+    return false;
+  }
+
+  async function startCamera() {
+    if (!navigator.mediaDevices?.getUserMedia) { setStatus('Camera API unavailable — use http://127.0.0.1', 'error'); return; }
+    startBtn.disabled = true;
+    setStatus('Requesting camera…');
+    try {
+      if (stream) stream.getTracks().forEach(t => t.stop());
+      const deviceId = cameraSelect.value;
+      const base = { width:{ideal:1920}, height:{ideal:1080}, frameRate:{ideal:30} };
+      const constraints = { video: deviceId ? { ...base, deviceId:{exact:deviceId} } : { ...base, facingMode:'user' }, audio:false };
+      try { stream = await navigator.mediaDevices.getUserMedia(constraints); }
+      catch (err) {
+        if (!deviceId) throw err;
+        setStatus('Selected camera failed; using the default camera…');
+        cameraSelect.value = ''; localStorage.removeItem('faceid.camera');
+        stream = await navigator.mediaDevices.getUserMedia({ video:{ ...base, facingMode:'user' }, audio:false });
+      }
+      localStorage.setItem('faceid.camera', cameraSelect.value);
+      await refreshCameras();
+      cameraSelect.value = localStorage.getItem('faceid.camera') || '';
+      video.srcObject = stream;
+      await new Promise(resolve => { if (video.readyState >= 1) resolve(); else video.onloadedmetadata = () => resolve(); });
+      await video.play();
+      sourceW = video.videoWidth; sourceH = video.videoHeight;
+      video.hidden = false; hint.hidden = true;
+      startBtn.textContent = 'Restart camera';
+      guideEl.hidden = false;
+      setGuide({ message:'Look straight at the camera', level:'warn' });
+      setStatus('Camera ready · enter a name and register', 'good');
+    } catch (err) { setStatus(`Camera error: ${err.message}`, 'error'); }
+    finally { startBtn.disabled = false; }
+  }
+
+  async function enroll() {
+    const name = nameInput.value.trim();
+    if (!name) { nameInput.focus(); setStatus('Type a name first', 'error'); return; }
+    if (!stream) { setStatus('Start the camera first', 'error'); return; }
+    const images = [];
+    enrollBtn.disabled = true;
+    enrolling = true;
+    try {
+      for (let i = 0; i < POSES.length; i++) {
+        posesEl.querySelectorAll('.pose').forEach((el, j) => {
+          el.classList.toggle('active', j === i); el.classList.toggle('done', j < i);
+        });
+        activeView = POSES[i].view;
+        setStatus(`${i + 1}/5: ${POSES[i].label} · position your head`);
+        const ready = await waitForPose(activeView, i);
+        if (!ready) setStatus(`${i + 1}/5: ${POSES[i].label} · capturing best available frame`, 'warn');
+        images.push(frameDataUrl());
+      }
+      posesEl.querySelectorAll('.pose').forEach(el => { el.classList.remove('active'); el.classList.add('done'); });
+      setStatus('Building multi-angle profile…');
+      const data = await api('/enroll', {
+        name, images, views:POSES.map(p => p.view), replace:true,
+      });
+      nameInput.value = '';
+      const skipped = data.rejected?.length ? ` · ${data.rejected.length} frame(s) skipped` : '';
+      setStatus(`Registered ${data.name} · ${data.saved} angles saved${skipped}`, 'good');
+      await loadPeople();
+    } catch (err) { setStatus(err.message, 'error'); }
+    finally { enrollBtn.disabled = false; enrolling = false; activeView = 'front'; }
+  }
+
+  async function loadPeople() {
+    const d = await fetch('/people').then(r => r.json());
+    if (!d.people.length) { peopleEl.innerHTML = '<p class="empty">Nobody registered yet.</p>'; return; }
+    peopleEl.innerHTML = d.people.map(p => {
+      const avatar = p.thumb
+        ? `<img class="avatar" src="data:image/jpeg;base64,${p.thumb}" alt="${esc(p.name)}">`
+        : `<div class="avatar placeholder">${esc(String(p.name).slice(0,1).toUpperCase())}</div>`;
+      const angles = (p.thumbs || []).map((t, i) =>
+        `<img src="data:image/jpeg;base64,${t}" title="${esc((p.views || [])[i] || 'angle')}" alt="angle ${i + 1}">`).join('');
+      const strip = angles ? `<div class="angle-strip">${angles}</div><div class="angle-count">${p.samples} reference angles</div>`
+        : '<div class="angle-count">single reference — re-enroll for 360°</div>';
+      return `<article class="person-card"><div class="avatar-wrap">${avatar}</div><div class="person-name">${esc(p.name)}</div>${strip}</article>`;
+    }).join('');
+  }
+
+  async function loadPending() {
+    const trackId = new URLSearchParams(location.search).get('track_id');
+    if (!trackId) return;
+    const [latest, queue] = await Promise.all([
+      fetch('/strong/latest').then(r => r.json()).catch(() => ({})),
+      fetch('/unknowns').then(r => r.json()).catch(() => ({ unknowns:[] })),
+    ]);
+    const detail = (latest.faces_detail || []).find(f => String(f.track_id) === trackId);
+    const review = (queue.unknowns || []).find(u => String(u.track_id) === trackId);
+    if (detail?.known) {
+      pendingEl.hidden = false;
+      pendingEl.innerHTML = `<b>Already registered as ${esc(detail.identity)}</b><small>No action needed.</small>`;
+      return;
+    }
+    const thumb = review?.thumb
+      ? `<img src="data:image/jpeg;base64,${review.thumb}" alt="Unknown face">`
+      : '<div class="avatar placeholder">?</div>';
+    pendingEl.hidden = false;
+    pendingEl.innerHTML = `${thumb}<div class="grow"><b>Unknown face #${esc(trackId)}</b><small>Name this person to register and mark present.</small></div>
+      <input id="pendingName" type="text" placeholder="Name" maxlength="80"><button id="registerPending" class="primary">Register &amp; mark</button>`;
+    $('registerPending').addEventListener('click', async (event) => {
+      const name = $('pendingName').value.trim();
+      if (!name) { $('pendingName').focus(); return; }
+      event.currentTarget.disabled = true;
+      try {
+        let result;
+        try { result = await api('/strong/mark-unknown', { track_id:Number(trackId), name }); }
+        catch (err) {
+          if (!review) throw err;
+          result = await api('/unknowns/mark', { id:review.id, name });
+        }
+        pendingEl.innerHTML = `<b>Registered ${esc(name)}</b><small>Attendance marked. Profile saved locally.</small>`;
+        setStatus(`Registered ${name} · attendance marked`, 'good');
+        await loadPeople();
+      } catch (err) { setStatus(err.message, 'error'); }
+      finally { event.currentTarget.disabled = false; }
+    });
+  }
+
+  startBtn.addEventListener('click', startCamera);
+  refreshCamerasBtn.addEventListener('click', () => refreshCameras().catch(() => setStatus('Could not list cameras', 'error')));
+  cameraSelect.addEventListener('change', () => localStorage.setItem('faceid.camera', cameraSelect.value));
+  navigator.mediaDevices?.addEventListener?.('devicechange', () => refreshCameras().catch(() => {}));
+  enrollBtn.addEventListener('click', enroll);
+  nameInput.addEventListener('keydown', e => { if (e.key === 'Enter') enroll(); });
+  refreshCameras().catch(() => {});
+  setInterval(() => {
+    if (stream && !enrolling) checkGuidance('front').then(guide => { if (guide) setGuide(guide); });
+  }, 320);
+  loadPeople();
+  loadPending();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,8 @@
+opencv-python>=4.8
+numpy>=1.22
+onnxruntime-gpu>=1.27  # CUDA + CPU fallback; use onnxruntime on CPU-only machines
+onnx>=1.14             # one-time dynamic-batch patch for the OSNet ONNX
+scikit-learn>=1.2      # only used to download the LFW sample dataset
+pytest>=7              # only for the test suite
+insightface>=0.7.3     # optional strong buffalo_l SCRFD + ArcFace engine
+faiss-cpu>=1.8.0       # fast vector search for 1,000+ identities
