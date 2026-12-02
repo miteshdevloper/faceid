@@ -1,7 +1,12 @@
 """Full-body detection (YOLOv5n) and person re-identification (OSNet).
 
-Both models run on CPU. YOLO is loaded through OpenCV DNN; OSNet runs through
-ONNX Runtime with a dynamic batch dimension so a single frame costs ~2 ms.
+YOLOv5n is the only model besides SCRFD/ArcFace that runs every guided
+frame, so it goes through ONNX Runtime too and uses the same GPU provider
+as the face models.  On a small i5 that moves ~70 ms/frame off the CPU.
+OSNet stays on CPU: it is tiny, and VRAM is better spent on faces.
+
+A pure-OpenCV DNN path is kept as a fallback when ONNX Runtime cannot load
+the model at all.
 """
 
 from __future__ import annotations
@@ -13,6 +18,7 @@ import cv2
 import numpy as np
 import onnxruntime as ort
 
+from . import gpu
 from .embed import l2_normalize
 
 YOLO_INPUT = 640
@@ -38,13 +44,40 @@ class Person:
 
 
 class PersonDetector:
-    """YOLOv5n ONNX, class 0 (person) only."""
+    """YOLOv5n, class 0 (person) only, on the same GPU as the face models."""
 
-    def __init__(self, model_path: str | Path, score_threshold: float = 0.45, nms: float = 0.45):
+    def __init__(
+        self,
+        model_path: str | Path,
+        score_threshold: float = 0.45,
+        nms: float = 0.45,
+        providers: list | None = None,
+        threads: int = 4,
+    ):
         self.model_path = str(model_path)
         self.score_threshold = float(score_threshold)
         self.nms = float(nms)
-        self._net = cv2.dnn.readNetFromONNX(self.model_path)
+        self._sess = None
+        self._net = None
+        self._input = "images"
+        try:
+            self._sess = ort.InferenceSession(
+                self.model_path,
+                providers=providers or ["CPUExecutionProvider"],
+                sess_options=gpu.session_options(threads),
+            )
+            self._input = self._sess.get_inputs()[0].name
+        except Exception:
+            # Extremely defensive: keep crowd guidance working even if the
+            # GPU provider cannot create this session.
+            self._sess = None
+            self._net = cv2.dnn.readNetFromONNX(self.model_path)
+
+    @property
+    def provider(self) -> str:
+        if self._sess is None:
+            return "opencv-dnn"
+        return self._sess.get_providers()[0]
 
     def _letterbox(self, img: np.ndarray) -> tuple[np.ndarray, float, float, float]:
         h, w = img.shape[:2]
@@ -61,9 +94,17 @@ class PersonDetector:
         if img is None or img.size == 0:
             return []
         canvas, r, dw, dh = self._letterbox(img)
-        blob = cv2.dnn.blobFromImage(canvas, 1.0 / 255.0, (YOLO_INPUT, YOLO_INPUT), swapRB=True, crop=False)
-        self._net.setInput(blob)
-        raw = self._net.forward()[0]  # (25200, 85)
+        if self._sess is not None:
+            # Matches cv2.dnn.blobFromImage(canvas, 1/255, swapRB=True).
+            blob = canvas[:, :, ::-1].transpose(2, 0, 1).astype(np.float32)
+            blob /= 255.0
+            raw = self._sess.run(None, {self._input: blob[None, ...]})[0][0]
+        else:
+            blob = cv2.dnn.blobFromImage(
+                canvas, 1.0 / 255.0, (YOLO_INPUT, YOLO_INPUT), swapRB=True, crop=False
+            )
+            self._net.setInput(blob)
+            raw = self._net.forward()[0]  # (25200, 85)
 
         keep = raw[:, 4] >= self.score_threshold
         rows = raw[keep]

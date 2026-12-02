@@ -29,11 +29,16 @@ class StrongFaceEngine:
         gpu_mode: str = "auto",
         fp16: bool = True,
         device_id: int = 0,
+        workspace_mb: int = 768,
+        threads: int = 4,
     ) -> None:
         self.model = str(model or "buffalo_l")
         self.gpu_mode = (gpu_mode or "auto").strip().lower()
         self.fp16 = bool(fp16)
         self.device_id = int(device_id)
+        self.workspace_mb = int(workspace_mb)
+        self.threads = max(1, int(threads))
+        gpu.limit_cpu_threads(self.threads)
         self.app, self.providers, self.provider_info = self._load(det_size)
         self.det_size = det_size
         self.crowd_tiles = crowd_tiles
@@ -70,7 +75,9 @@ class StrongFaceEngine:
                 continue
             seen.add(mode)
             try:
-                providers = gpu.provider_chain(mode, self.device_id, self.fp16)
+                providers = gpu.provider_chain(
+                    mode, self.device_id, self.fp16, self.workspace_mb
+                )
                 app = FaceAnalysis(
                     name=self.model,
                     allowed_modules=["detection", "recognition"],
@@ -89,6 +96,8 @@ class StrongFaceEngine:
                 attempts.append(f"{mode}: {exc}")
                 continue
             info = gpu.describe(providers, mode, self.fp16)
+            info["workspace_mb"] = self.workspace_mb
+            info["threads"] = self.threads
             info["attempts"] = attempts
             return app, providers, info
         raise RuntimeError(

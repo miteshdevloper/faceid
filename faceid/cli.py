@@ -1415,13 +1415,17 @@ def build_parser() -> argparse.ArgumentParser:
                     help="seconds between person-detector refreshes")
     st.add_argument("--crowd-tiles", choices=["auto", "on", "off"], default="auto",
                     help="tiled full-frame pass: auto disables tiles when person guidance is active")
-    st.add_argument("--cctv-fps", type=float, default=5.0)
-    st.add_argument("--model", type=str, default="buffalo_l",
-                    help="InsightFace pack: buffalo_l, or antelopev2 (R100, needs its own gallery)")
+    st.add_argument("--cctv-fps", type=float, default=0,
+                    help="processing rate; 0 auto-tunes from the hardware profile")
+    st.add_argument("--profile", choices=["auto", "edge", "balanced", "quality", "max", "cpu"],
+                    default="auto",
+                    help="hardware budget preset; auto detects VRAM/RAM (edge = 4 GB VRAM)")
+    st.add_argument("--model", type=str, default="auto",
+                    help="auto follows the gallery, or force buffalo_l / antelopev2 (R100)")
     st.add_argument("--gpu", choices=["auto", "tensorrt", "cuda", "cpu"], default="auto",
                     help="auto = TensorRT FP16 when available, else tuned CUDA, else CPU")
-    st.add_argument("--det-size", type=int, default=640,
-                    help="SCRFD detection canvas; 960 or 1280 recovers smaller faces")
+    st.add_argument("--det-size", type=int, default=0,
+                    help="SCRFD canvas override; 0 uses the profile (640 on 4 GB)")
     st.add_argument("--no-fp16", action="store_true",
                     help="disable FP16 TensorRT engines (slightly slower, higher precision)")
     st.add_argument("--attendance-db", type=str, default=str(config.attendance_db_path()))

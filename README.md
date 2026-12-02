@@ -409,12 +409,67 @@ are compiled, then cached. `FACEID_DISABLE_TENSORRT=1` skips TensorRT and
 Other GPU controls:
 
 ```powershell
---det-size 960         # better small-face recall, more GPU time than 640
+--profile auto         # edge/balanced/quality/max chosen from VRAM + RAM
+--det-size 960         # override the profile canvas (640 is fastest)
 --no-fp16              # full-precision TensorRT engines
 --model antelopev2     # ResNet-100 ArcFace, needs its own gallery
 ```
 
 Nothing in this path is cloud-based: all inference stays on the target machine.
+
+### Small edge box: 4 GB VRAM / 8 GB RAM / i5
+
+`--profile auto` detects the card and RAM, then applies a memory-safe preset.
+A 4 GB card gets `edge`, which is the fast-and-strong combination for this
+class of machine: body detection moves to the GPU, so small faces come from
+magnified head crops instead of the 9x full-frame tiling pass.
+
+| Profile | Trigger | Canvas | Tiles | TRT workspace | Target |
+|---|---|---|---|---|---|
+| `edge` | VRAM <= 4.5 GB | 640 | off | 384 MB | 4 GB laptop/desktop GPU |
+| `balanced` | <= 6.5 GB | 640 | off | 768 MB | 6 GB GPU |
+| `quality` | <= 12 GB | 960 | on | 1.5 GB | 8-12 GB GPU |
+| `max` | > 12 GB | 1280 | on | 2 GB | workstation |
+| `cpu` | no GPU / forced | 640 | off | 0 | CPU-only |
+
+Recommended command for that box:
+
+```powershell
+python -m faceid strong --gpu auto --profile auto --port 6162
+```
+
+What the profile does to protect 8 GB of RAM:
+
+- **Body detection (YOLOv5n) runs on the GPU**, not the i5 — that removes the
+  ~70 ms/frame CPU cost that guided mode used to add.
+- **Only the newest decoded frame is kept**; the RTSP reader never queues, so
+  a slow frame is dropped instead of buffered.
+- **Unknown-face review is capped** (80 crops on an 8 GB box), because those
+  thumbnails are the largest live objects.
+- **ONNX worker threads are capped** at cores-1, so the desktop and browser
+  stay responsive.
+- **TensorRT workspace is build-time scratch**, released after engines are
+  cached in `~/.faceid/tensorrt`; runtime VRAM is far below the workspace size.
+
+Check what the box actually chose:
+
+```powershell
+curl http://127.0.0.1:6162/health
+```
+
+```json
+{"engine":"buffalo_l","det_size":640,
+ "profile":{"name":"edge","vram_mb":4096,"ram_mb":8192,
+            "ram_budget_mb":5592,"threads":3,
+            "tiles":false,"guided":true,"gpu_used_mb":1180}}
+```
+
+To go stronger on the same 4 GB card, enroll into an `antelopev2` gallery
+(ResNet-100 ArcFace). The server follows the gallery's model automatically:
+
+```powershell
+python -m faceid strong --gallery galleries/antelopev2_active.npz --port 6162
+```
 
 ### Model selection and gallery compatibility
 

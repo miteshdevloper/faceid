@@ -99,10 +99,11 @@ def _cuda_options(device_id: int) -> dict:
     }
 
 
-def _tensorrt_options(device_id: int, fp16: bool, cache: Path) -> dict:
+def _tensorrt_options(device_id: int, fp16: bool, cache: Path, workspace_mb: int = 768) -> dict:
     cache.mkdir(parents=True, exist_ok=True)
-    # 4 GB laptop GPUs cannot spare a 4 GB TensorRT workspace; 1.5 GB is
-    # plenty for these graphs and leaves room for the CUDA context.
+    # Workspace is per session and three graphs share the card, so keep it
+    # small on a 4 GB GPU and let the profile raise it when VRAM allows.
+    workspace = max(128, int(workspace_mb)) * 1024 * 1024
     return {
         "device_id": int(device_id),
         "trt_fp16_enable": bool(fp16),
@@ -110,7 +111,7 @@ def _tensorrt_options(device_id: int, fp16: bool, cache: Path) -> dict:
         "trt_engine_cache_path": str(cache),
         "trt_timing_cache_enable": True,
         "trt_builder_optimization_level": 3,
-        "trt_max_workspace_size": 1_500_000_000,
+        "trt_max_workspace_size": workspace,
         "trt_min_subgraph_size": 3,
     }
 
@@ -119,6 +120,7 @@ def provider_chain(
     mode: str = "auto",
     device_id: int = 0,
     fp16: bool = True,
+    workspace_mb: int = 768,
 ) -> list:
     """Return an ONNX Runtime ``providers`` list for the requested mode.
 
@@ -139,7 +141,10 @@ def provider_chain(
 
     chain: list = []
     if mode in {"auto", "tensorrt"} and has_trt and (mode == "tensorrt" or tensorrt_available()):
-        chain.append(("TensorrtExecutionProvider", _tensorrt_options(device_id, fp16, engine_cache_dir())))
+        chain.append((
+            "TensorrtExecutionProvider",
+            _tensorrt_options(device_id, fp16, engine_cache_dir(), workspace_mb),
+        ))
     if mode in {"auto", "tensorrt", "cuda"} and has_cuda:
         chain.append(("CUDAExecutionProvider", _cuda_options(device_id)))
     chain.append("CPUExecutionProvider")
@@ -148,6 +153,31 @@ def provider_chain(
 
 def provider_names(providers: list) -> list[str]:
     return [p[0] if isinstance(p, (tuple, list)) else str(p) for p in providers]
+
+
+def session_options(threads: int = 4):
+    """Conservative ONNX Runtime options for a small CPU next to a GPU.
+
+    GPU sessions leave the CPU almost idle, so limiting intra-op threads
+    keeps an i5 responsive (and stops ORT from spawning a thread per core).
+    """
+    import onnxruntime as ort
+
+    options = ort.SessionOptions()
+    options.intra_op_num_threads = max(1, int(threads))
+    options.inter_op_num_threads = 1
+    options.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
+    options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+    options.enable_mem_pattern = True
+    options.log_severity_level = 3
+    return options
+
+
+def limit_cpu_threads(threads: int) -> None:
+    """Cap OpenMP/BLAS pools before any model is created."""
+    value = str(max(1, int(threads)))
+    for name in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
+        os.environ.setdefault(name, value)
 
 
 def describe(providers: list, mode: str, fp16: bool) -> dict:

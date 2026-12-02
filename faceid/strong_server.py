@@ -23,6 +23,7 @@ from .person import PersonDetector
 from .strong import StrongFaceEngine, StrongGallery, cosine, face_quality
 from . import models
 from . import gpu
+from . import hardware
 
 # Two frames this similar are the same angle, not a new reference view.
 DUPLICATE_CUTOFF = 0.985
@@ -173,31 +174,64 @@ def _thumb(image: np.ndarray, box: list[int], size: int = 160) -> str:
 
 
 def run(args) -> int:
-    # Detection canvas is the main accuracy/throughput trade-off: 640 is the
-    # SCRFD native size, 960-1280 recovers small CCTV faces at a real cost.
-    det = int(getattr(args, "det_size", 640) or 640)
+    # Pick a memory-safe profile for this box, then let explicit flags win.
+    # The profile keeps body detection on the GPU and avoids full-frame
+    # tiling on 4 GB cards, which is where the speed actually comes from.
+    requested = str(getattr(args, "profile", "auto") or "auto").lower()
+    tune = hardware.recommend(requested)
+    det = int(getattr(args, "det_size", None) or tune["det_size"])
+    fp16 = bool(tune["fp16"]) and not bool(getattr(args, "no_fp16", False))
+    gpu_mode = str(getattr(args, "gpu", "auto") or "auto")
+    if tune["profile"] == "cpu":
+        gpu_mode = "cpu"
+
+    gallery = StrongGallery.load(args.gallery)
+    # "auto" follows whatever model built the gallery, so a stronger pack
+    # can be adopted by enrolling into a new gallery instead of a flag.
+    model = str(getattr(args, "model", "auto") or "auto")
+    if model == "auto":
+        model = gallery.model or "buffalo_l"
+    if gallery.model and gallery.model != model:
+        raise SystemExit(
+            f"gallery was built with {gallery.model!r} but --model is {model!r}; "
+            f"ArcFace embeddings are not interchangeable. Re-enroll into a "
+            f"separate gallery (for example galleries/{model}_active.npz)."
+        )
+
     engine = StrongFaceEngine(
         det_size=(det, det),
-        model=str(getattr(args, "model", "buffalo_l") or "buffalo_l"),
-        gpu_mode=str(getattr(args, "gpu", "auto") or "auto"),
-        fp16=not bool(getattr(args, "no_fp16", False)),
+        model=model,
+        gpu_mode=gpu_mode,
+        fp16=fp16,
+        workspace_mb=int(tune["trt_workspace_mb"]),
+        threads=int(tune["threads"]),
     )
     engine.warmup()
     info = engine.provider_info
     print(
-        f"engine: {engine.model} det={det} provider={info['active'].upper()} "
-        f"fp16={info['fp16']}" + (f" (fallback: {'; '.join(info['attempts'])})" if info.get("attempts") else "")
+        f"profile={tune['profile']} vram={tune['vram_mb']}MB ram={tune['ram_mb']}MB "
+        f"threads={tune['threads']}"
     )
+    print(
+        f"engine: {engine.model} det={det} provider={info['active'].upper()} "
+        f"fp16={info['fp16']} workspace={info['workspace_mb']}MB"
+        + (f" (fallback: {'; '.join(info['attempts'])})" if info.get("attempts") else "")
+    )
+
     person_detector = None
-    if not getattr(args, "no_person_guided", False):
+    if tune["guided"] and not getattr(args, "no_person_guided", False):
         try:
             person_model, _ = models.ensure_body_models(quiet=True)
             person_detector = PersonDetector(
                 person_model,
                 score_threshold=float(getattr(args, "person_score", 0.45)),
+                providers=list(engine.providers),
+                threads=int(tune["threads"]),
             )
+            print(f"body detector: {person_detector.provider}")
         except Exception as exc:  # guidance is an enhancement, never a startup blocker
             print(f"person-guided detection disabled: {exc}")
+
     detector = GuidedFaceDetector(
         engine,
         person_detector,
@@ -207,15 +241,9 @@ def run(args) -> int:
     # Tiling costs ~9x a full 1080p pass.  When person guidance is available
     # it magnifies each head more cheaply, so auto mode prefers guidance.
     tile_mode = str(getattr(args, "crowd_tiles", "auto")).lower()
-    use_tiles = tile_mode == "on" or (tile_mode == "auto" and person_detector is None)
-    gallery = StrongGallery.load(args.gallery)
-    if gallery.model and gallery.model != engine.model:
-        raise SystemExit(
-            f"gallery was built with {gallery.model!r} but the engine is "
-            f"{engine.model!r}; ArcFace embeddings are not interchangeable. "
-            f"Re-enroll into a separate gallery (for example "
-            f"galleries/{engine.model}_active.npz) and pass it with --gallery."
-        )
+    use_tiles = tile_mode == "on" or (
+        tile_mode == "auto" and person_detector is None and tune["tiles"]
+    )
     evidence = TrackEvidenceEngine(
         threshold=gallery.threshold,
         margin_threshold=gallery.margin_threshold,
@@ -262,6 +290,10 @@ def run(args) -> int:
                 "last_seen": now,
             }
             next_review_id += 1
+            # Bounded on 8 GB boxes: thumbnails are the largest live objects,
+            # so drop the oldest reviews instead of growing without limit.
+            while len(unknown_queue) > int(tune["unknown_queue_max"]):
+                unknown_queue.pop(next(iter(unknown_queue)), None)
 
     def resolve_review(track_id: int, embedding: np.ndarray | None = None) -> None:
         with lock:
@@ -465,11 +497,12 @@ def run(args) -> int:
         return {"faces": output_faces, "guidance": main_guidance}
 
     def camera_loop() -> None:
+        fps = float(getattr(args, "cctv_fps", 0) or 0) or float(tune["cctv_fps"])
         while True:
             image = reader.latest() if reader else None
             if image is not None:
                 process(image, crowd_tiles=use_tiles)
-            time.sleep(1.0 / max(1.0, args.cctv_fps))
+            time.sleep(1.0 / max(1.0, fps))
 
     if reader:
         threading.Thread(target=reader.run, daemon=True).start()
@@ -561,12 +594,23 @@ def run(args) -> int:
             elif path == "/health":
                 with lock:
                     info = dict(frame_state["info"])
+                mem = hardware.gpu_usage_mb()
                 self.send_json(200, {
                     "ok": True,
                     "engine": engine.model,
                     "providers": gpu.provider_names(engine.providers),
                     "gpu": engine.provider_info,
                     "det_size": engine.det_size[0],
+                    "profile": {
+                        "name": tune["profile"],
+                        "vram_mb": tune["vram_mb"],
+                        "ram_mb": tune["ram_mb"],
+                        "ram_budget_mb": tune["ram_budget_mb"],
+                        "threads": tune["threads"],
+                        "tiles": bool(use_tiles),
+                        "guided": person_detector is not None,
+                        "gpu_used_mb": (mem or {}).get("used_mb"),
+                    },
                     "attendance": True,
                     **info,
                 })
@@ -802,7 +846,7 @@ def run(args) -> int:
                 result = process(
                     _decode(payload),
                     crowd_tiles=use_tiles and not fast,
-                    det_size=(320, 320) if fast else None,
+                    det_size=(tune["fast_det_size"], tune["fast_det_size"]) if fast else None,
                     target_view=str(view) if view else None,
                 )
                 self.send_json(200, result)
